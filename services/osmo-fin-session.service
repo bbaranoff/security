@@ -1,0 +1,48 @@
+[Unit]
+Description=osmo-operator - fin de session : la phrase de /home ecrit la session, sinon tout est efface
+Documentation=file:/usr/local/sbin/osmo-racine-live
+# Only on an installed bench whose / is in RAM (overlayroot).
+ConditionPathIsMountPoint=/media/root-ro
+# At SHUTDOWN (ExecStop). Stop order is the reverse of start order: this unit
+# starts AFTER the mounts it needs, so it stops BEFORE them - /home and its
+# read-only volume, the black box, the network for its remote copy - and it
+# starts BEFORE the display manager, so it stops once GDM has released the
+# console: the question and the red warning are on the text console.
+# network.target, NOT network-online.target: with Before=display-manager, the
+# latter would hold GDM until the network is up (or its timeout) at every
+# boot. network.target is enough for the stop order (stopped before the
+# network goes down); without network the remote copy waits for the next one.
+#
+# EVERY mount the write needs is named: an overlay keeps working when the
+# mounts under it are unmounted, so one of them gone early would not fail -
+# its layer would just no longer be reachable, and /home not written.
+After=local-fs.target unlock-home.service home.mount media-home\x2dro.mount media-home\x2drw.mount
+After=media-root\x2dro.mount media-root\x2drw.mount var-lib-osmo\x2ddiffs.mount network.target
+After=cryptsetup.target osmo-diffs-init.service
+# blk-availability.service (lvm2) runs « blkdeactivate -u » when it stops: it
+# UNMOUNTS every device-mapper volume, /media/home-ro (LUKS) among them. It
+# has no default dependencies, so without this line it stopped at the very
+# start of the shutdown, before the write: the layer under /home was gone.
+# After= it here: it stops only once the session has been written.
+After=blk-availability.service
+Before=display-manager.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/osmo-racine-live fin
+# the question and the red warning go to /dev/console from the script itself
+# (plymouth quit, chvt 1); the journal keeps a copy of every line
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+# the passphrase question (60 s x 3) and the copy of the session to the disk.
+# NO LIMIT: when the checksums differ at shutdown the alarm HOLDS the machine
+# on (osmo-racine-live fin) - only the power button, held, switches it off.
+# (poweroff/reboot/halt.target get JobTimeoutSec=infinity for the same reason:
+# 89-home-chiffre.sh)
+TimeoutStopSec=infinity
+
+[Install]
+WantedBy=multi-user.target
