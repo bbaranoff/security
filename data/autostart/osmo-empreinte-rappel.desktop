@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=osmo-operator : disque modifie hors session
+Exec=/usr/sbin/osmo-empreinte rappel
+OnlyShowIn=GNOME;
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

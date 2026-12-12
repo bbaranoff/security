@@ -1,6 +1,6 @@
 [Unit]
 Description=osmo-operator - le disque systeme contre son empreinte (ecrit hors session ?)
-Documentation=file:/usr/local/sbin/osmo-empreinte
+Documentation=file:/usr/sbin/osmo-empreinte
 # Only on an installed bench whose / is in RAM (overlayroot).
 ConditionPathIsMountPoint=/media/root-ro
 # AT EVERY BOOT, BEFORE THE /home PASSPHRASE IS ASKED: the total SHA-256 of
@@ -15,7 +15,7 @@ Before=unlock-home.service osmo-diffs-init.service systemd-user-sessions.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/osmo-empreinte demarrage
+ExecStart=/usr/sbin/osmo-empreinte demarrage
 StandardInput=null
 StandardOutput=journal
 StandardError=journal

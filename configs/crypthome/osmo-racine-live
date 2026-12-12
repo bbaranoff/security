@@ -2,7 +2,7 @@
 # osmo-racine-live - the system disk of an INSTALLED bench is read-only; a
 # session's changes are written at shutdown only with the /home passphrase.
 #
-# THE DISK (installer/calamares/modules/partition.conf):
+# THE DISK (calamares: modules/partition-securise.conf, « Machine securisee »):
 #   EFI          clear   Ubuntu's GRUB (Secure Boot: shim + grub signed)
 #   /            clear   READ-ONLY: overlayroot puts a RAM layer over it
 #   osmo-diffs   clear   the black box (each record encrypted, own passphrase)
@@ -26,7 +26,7 @@
 # different one (osmo-diffs phrase), only to read it back - never asked at
 # shutdown.
 #
-#   osmo-racine-live poser        enable (Calamares, shellprocess-osmo.conf)
+#   osmo-racine-live poser        enable (osmo-securite activer / mode attestation)
 #   osmo-racine-live etat         this boot: RAM or disk, validated or not
 #   osmo-racine-live changements  the session's changes (paths)
 #   osmo-racine-live valider      give the /home passphrase now: THE MOMENT is
@@ -74,7 +74,9 @@
 #   osmo-racine-live garder       « Tout oublier ? » No: the session is to be
 #                                 kept - the passphrase is asked at shutdown,
 #                                 on the console, at the moment of the write
-#   osmo-racine-live fin          at shutdown (osmo-fin-session.service)
+#   osmo-racine-live fin          at shutdown (osmo-fin-session.service); once the
+#                                 passphrase is given, the security mode of the
+#                                 next boot is asked too (osmo-securite mode)
 #   osmo-racine-live actualiser   rebuild the initramfs and GRUB ON THE DISK
 #                                 after an update of these scripts: a write
 #                                 to the disk, hence the /home passphrase
@@ -102,7 +104,7 @@ HAUT=/media/root-rw/overlay
 BAS=/media/root-ro
 ETAT=/run/osmo-racine
 MARQUE="$ETAT/valide"
-APPLIQUER=/usr/local/sbin/osmo-valider-appliquer
+APPLIQUER=/usr/sbin/osmo-valider-appliquer
 HOOK=/etc/initramfs-tools/hooks/osmo-boite
 SCRIPT=/etc/initramfs-tools/scripts/local-bottom/osmo-boite
 GRUB_BOITE=/etc/grub.d/43_osmo-boite
@@ -252,7 +254,7 @@ changements_depuis() {
 # bar, centred at the bottom of the cmatrix), the terminal of « valider » and
 # the desktop dialog (osmo-valider-session) show.
 PROGRES=/run/osmo-progres
-REC=/usr/local/sbin/osmo-rec
+REC=/usr/sbin/osmo-rec
 progres() {
     printf '%s %s\n' "$1" "$2" > "$PROGRES.nouv" 2>/dev/null && chmod 644 "$PROGRES.nouv" 2>/dev/null \
         && mv -f "$PROGRES.nouv" "$PROGRES" 2>/dev/null
@@ -296,12 +298,12 @@ journal_disque() {
         # NO PASSPHRASE IN THIS RUN: nothing goes to the disk, not even these
         # lines. They are kept in the black box (always written) and reach the
         # disk's log with the next validated write.
-        [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs journal-poser < "$TRACE" >/dev/null 2>&1 && : > "$TRACE"
+        [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs journal-poser < "$TRACE" >/dev/null 2>&1 && : > "$TRACE"
         journal_home
         return 0
     fi
     if mount -o remount,rw "$BAS" 2>/dev/null; then
-        [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs journal-prendre >> "$f" 2>/dev/null
+        [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs journal-prendre >> "$f" 2>/dev/null
         cat "$TRACE" >> "$f" 2>/dev/null && : > "$TRACE"
         # the last 2000 lines are enough
         if [ "$(wc -l < "$f" 2>/dev/null || echo 0)" -gt 4000 ]; then
@@ -439,6 +441,33 @@ lire_console() {   # lire_console VAR PROMPT : one * per key, timeout = Enter
     done
     echo > "$CONSOLE"
     printf -v "$_v" '%s' "$_s"
+}
+
+# mode_extinction : the mode of the next boot, chosen at shutdown (osmo-racine-live
+# fin, the passphrase just given): Enter = attestation, unchanged; n = normal
+# (an ordinary Ubuntu boot); l = lock (/home by the TPM and a PIN - enrolled at
+# the boot after, the boot chain being rebuilt now). osmo-securite writes it to
+# the disk itself, the same passphrase given on its stdin.
+mode_extinction() {
+    local m="" cible=""
+    console_texte
+    dire "Mode du prochain demarrage - Entree : attestation (inchange) ; n : normal (Ubuntu ordinaire) ; l : lock (TPM + PIN)"
+    printf '%s' "mode [a/n/l] : " > "$CONSOLE"
+    IFS= read -r -t "${OSMO_MODE_DELAI:-10}" m < "$CONSOLE" || m=""
+    echo > "$CONSOLE"
+    case "$m" in
+        n|N|normal) cible=normal ;;
+        l|L|lock) cible=lock ;;
+        *) trace "fin : mode inchange"; return 0 ;;
+    esac
+    if printf '%s\n\n' "$PHRASE" | /usr/sbin/osmo-securite mode "$cible" --phrase-stdin >> "$TRACE" 2>&1; then
+        trace "fin : mode $cible au prochain demarrage"
+        dire_vert "prochain demarrage : mode $cible"
+    else
+        trace "fin : mode $cible REFUSE (osmo-securite)"
+        dire_rouge "mode NON change (le detail : $JOURNAL_DISQUE)"
+        sleep 5
+    fi
 }
 
 # ── the commit: stage, mark, apply ───────────────────────────────────────────
@@ -675,7 +704,7 @@ vol_home() {
 # the undo (atomic, finished by the initramfs if cut) works as before.
 # /home closed (a guest root session that somebody validates): they stay on
 # the disk until the owner's next write puts them away.
-EMPREINTE=/usr/local/sbin/osmo-empreinte
+EMPREINTE=/usr/sbin/osmo-empreinte
 garage() { printf '%s/.osmo-retour/systeme' "$(vol_home)"; }
 garage_ouvert() { mountpoint -q "$HOME_BAS" 2>/dev/null || home_direct; }
 # volume_rw / volume_ro : the volume writable for the time of one of these
@@ -770,9 +799,9 @@ garage_oter() {
 # held by the TPM like the others, but the box passphrase alone does not read
 # it (osmo-boite root N: the box passphrase AND /home open). At every
 # checkpoint (ten minutes) and at shutdown, before anything is written.
-JOURNAL_ROOT=/usr/local/sbin/osmo-journal-root
+JOURNAL_ROOT=/usr/sbin/osmo-journal-root
 journal_root() {
-    [ -x "$JOURNAL_ROOT" ] && [ -x /usr/local/sbin/osmo-diffs ] && command -v age >/dev/null 2>&1 || return 0
+    [ -x "$JOURNAL_ROOT" ] && [ -x /usr/sbin/osmo-diffs ] && command -v age >/dev/null 2>&1 || return 0
     mountpoint -q /home 2>/dev/null && [ -d /home/.root ] || return 0
     local cle=/home/.osmo-diffs/attente.cle pub=/home/.osmo-diffs/attente.pub out n
     # the home key: made in the volume in persistent mode (written to directly)
@@ -788,7 +817,7 @@ journal_root() {
     n="$(printf '%s\n' "$out" | grep -c '^+++ \|^=== ')"
     if { printf 'etat de root (/home/.root) : %s changement(s) - chiffre pour la cle du home : osmo-boite root <numero>\n' "$n"
          printf '%s\n' "$out" | zstd -q -3 | age -r "$(head -n1 "$pub")" -a
-       } | /usr/local/sbin/osmo-diffs noter root >> "$TRACE" 2>&1; then
+       } | /usr/sbin/osmo-diffs noter root >> "$TRACE" 2>&1; then
         trace "etat de root : $n changement(s) dans la boite noire"
     else
         trace "etat de root : $n changement(s) NON enregistres dans la boite noire"
@@ -831,9 +860,9 @@ root_nettoyer_faire() {
     fstrim "$BAS" >/dev/null 2>&1
     remonter_ro "$BAS"
     trace "root-nettoyer : $NB_OTES chemin(s) de /root retires du disque en clair"
-    if [ -x /usr/local/sbin/osmo-diffs ]; then
+    if [ -x /usr/sbin/osmo-diffs ]; then
         echo "osmo-racine-live root-nettoyer : $NB_OTES chemin(s) de /root retires du disque en clair" \
-            | /usr/local/sbin/osmo-diffs alerte >/dev/null 2>&1
+            | /usr/sbin/osmo-diffs alerte >/dev/null 2>&1
     fi
     return 0
 }
@@ -851,7 +880,7 @@ empreinte_prendre() {
     printf '%s\n' "$PHRASE" | sans_int "$EMPREINTE" prendre --phrase-stdin >> "$TRACE" 2>&1 \
         || trace "empreinte du disque NON prise : le prochain demarrage criera"
     # measured boot (option): the TPM's object, sealed again for this disk
-    [ -x /usr/local/sbin/osmo-tpm ] && printf '%s\n' "$PHRASE" | sans_int /usr/local/sbin/osmo-tpm commit --phrase-stdin >> "$TRACE" 2>&1
+    [ -x /usr/sbin/osmo-tpm ] && printf '%s\n' "$PHRASE" | sans_int /usr/sbin/osmo-tpm commit --phrase-stdin >> "$TRACE" 2>&1
     return 0
 }
 
@@ -866,7 +895,7 @@ annuler_commit() {
     if [ -z "$arg" ]; then trace "annule (Ctrl-C) : rien n avait ete ecrit sur le disque"; return 0; fi
     trace "annule (Ctrl-C) : ce que cette ecriture a deja pose est defait (commit $id :$arg)"
     # shellcheck disable=SC2086
-    [ -x /usr/local/sbin/osmo-diffs ] && sans_int /usr/local/sbin/osmo-diffs defait "$id" $arg >> "$TRACE" 2>&1
+    [ -x /usr/sbin/osmo-diffs ] && sans_int /usr/sbin/osmo-diffs defait "$id" $arg >> "$TRACE" 2>&1
     while read -r h b pre; do
         [ -f "$b/.osmo-retour/$id/FAIT" ] || continue
         if remonter_rw "$b"; then
@@ -954,7 +983,7 @@ identite_de() {   # what a path is: - absent, d directory, l:target, f:sha256, o
 # written under that name, replacing the one before, and nothing said.
 mettre_en_attente() {
     local t h b pre k=0 d ref="" r p q mo libre nom point="${1:-}" kh=0 pub="" tmph="" clairs
-    [ -x /usr/local/sbin/osmo-diffs ] && command -v zstd >/dev/null 2>&1 || return 0
+    [ -x /usr/sbin/osmo-diffs ] && command -v zstd >/dev/null 2>&1 || return 0
     [ -f "$ETAT/ecrit" ] && ref="$ETAT/ecrit"
     t="$(mktemp -d /run/osmo-attente.XXXXXX)" || return 0
     mkdir -p "$t/p"
@@ -1041,7 +1070,7 @@ mettre_en_attente() {
                       --transform "s|^\\.|c$q/files|S" -C "$(cat "$t/haut$q")" --null -T "$t/liste$q" 2>/dev/null
                   q=$((q + 1))
               done
-            } | zstd -q -3 | /usr/local/sbin/osmo-diffs attente-poser ${point:+"$point"} 2>> "$TRACE" )"
+            } | zstd -q -3 | /usr/sbin/osmo-diffs attente-poser ${point:+"$point"} 2>> "$TRACE" )"
     rm -rf "$t"
     if [ -n "$point" ]; then
         # RED in the logs until the session is validated (then: green, « ecrit »)
@@ -1103,7 +1132,7 @@ point_repris() {      # the first checkpoint that works again
 }
 point_de_controle() {
     local h b pre neuf=0 rc=0
-    [ -x /usr/local/sbin/osmo-diffs ] || return 0
+    [ -x /usr/sbin/osmo-diffs ] || return 0
     [ -e "$PROGRES" ] && return 0            # a write is running: not now
     install -d -m 0700 "$ETAT"
     if [ -f "$ETAT/point" ]; then
@@ -1133,7 +1162,7 @@ point_de_controle() {
 }
 # what the checkpoints held is now validated (on the disk): they have done their time
 points_valides() {
-    [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs attente-oter "$(nom_point)" >/dev/null 2>&1
+    [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs attente-oter "$(nom_point)" >/dev/null 2>&1
     rm -f "$ETAT/point" "$ALERTE_POINT"      # written to the disk: nothing left to keep
 }
 
@@ -1146,7 +1175,7 @@ fusionner() {
     f="$HOME_BAS/.osmo-fusion.tar.zst"
     remonter_rw "$HOME_BAS" || { rouge "remontage en ecriture de $HOME_BAS impossible"; rm -rf "$t"; return 1; }
     rm -f "$f"
-    if ! /usr/local/sbin/osmo-diffs attente-lire "$nom" > "$f" || [ ! -s "$f" ]; then
+    if ! /usr/sbin/osmo-diffs attente-lire "$nom" > "$f" || [ ! -s "$f" ]; then
         rm -f "$f"; remonter_ro "$HOME_BAS"; rm -rf "$t"
         rouge "session $nom illisible (phrase de la boite ?) : rien n est ecrit"; return 1
     fi
@@ -1224,8 +1253,8 @@ fusionner() {
     if [ "$rc" = 0 ]; then
         printf 'session en attente %s fusionnee sur le disque : commit %s, %s chemin(s), %s conflit(s)%s\n' \
             "$nom" "$id" "$NB_ECRITS" "$nconf" "${mode:+ tranches cote $mode}" \
-            | /usr/local/sbin/osmo-diffs noter fusionne >> "$TRACE" 2>&1
-        /usr/local/sbin/osmo-diffs attente-clore "$nom" "$id" >> "$TRACE" 2>&1
+            | /usr/sbin/osmo-diffs noter fusionne >> "$TRACE" 2>&1
+        /usr/sbin/osmo-diffs attente-clore "$nom" "$id" >> "$TRACE" 2>&1
     fi
     rm -rf "$t"
     poser_menu_sessions
@@ -1361,7 +1390,7 @@ defaire_commit() {
         [ -f "$b/.osmo-retour/$id/FAIT" ] && arg="$arg $pre=$b"
     done < <(couches)
     # shellcheck disable=SC2086
-    [ -x /usr/local/sbin/osmo-diffs ] && sans_int /usr/local/sbin/osmo-diffs defait "$id" $arg
+    [ -x /usr/sbin/osmo-diffs ] && sans_int /usr/sbin/osmo-diffs defait "$id" $arg
     while read -r h b pre; do
         [ -z "$seule" ] || [ "$pre" = "$seule" ] || continue
         [ -f "$b/.osmo-retour/$id/FAIT" ] || continue
@@ -1388,7 +1417,7 @@ PREREQ=""
 prereqs() { echo "$PREREQ"; }
 case "$1" in prereqs) prereqs; exit 0;; esac
 . /usr/share/initramfs-tools/hook-functions
-[ -x /usr/local/sbin/osmo-valider-appliquer ] && copy_file script /usr/local/sbin/osmo-valider-appliquer /bin/osmo-valider-appliquer
+[ -x /usr/sbin/osmo-valider-appliquer ] && copy_file script /usr/sbin/osmo-valider-appliquer /bin/osmo-valider-appliquer
 _b="$(findmnt -sno SOURCE /var/lib/osmo-diffs 2>/dev/null)"
 if [ -n "$_b" ]; then
     echo "BOITE_SRC=\"$_b\"" > "${DESTDIR}/conf/osmo-boite"
@@ -1409,7 +1438,7 @@ if [ -e /etc/osmo-tpm/actif ] && [ -x /usr/bin/tpm2 ] && [ -n "$_b" ]; then
     mkdir -p "${DESTDIR}/osmo-bin"
     # (xargs and nproc: « osmo-total --contenu » reads every file, on every core)
     for _x in find sort sha256sum cut od xargs nproc; do copy_exec "/usr/bin/$_x" /osmo-bin; done
-    copy_file script /usr/local/sbin/osmo-total /osmo-bin/osmo-total
+    copy_file script /usr/sbin/osmo-total /osmo-bin/osmo-total
     echo "OSMO_TPM=1" >> "${DESTDIR}/conf/osmo-boite"
 fi
 exit 0
@@ -1830,8 +1859,8 @@ esac
 # session can no longer be reset.
 case "${1:-etat}" in
     valider|ecrire|defaire|remonter|fusionner|actualiser|root-nettoyer|ranger)
-        [ "$(id -u)" = 0 ] && [ -x /usr/local/sbin/osmo-reset ] \
-            && /usr/local/sbin/osmo-reset interdire "tu as deja enregistre (ou defait) quelque chose pendant cette session" 2>/dev/null
+        [ "$(id -u)" = 0 ] && [ -x /usr/sbin/osmo-reset ] \
+            && /usr/sbin/osmo-reset interdire "tu as deja enregistre (ou defait) quelque chose pendant cette session" 2>/dev/null
         ;;
 esac
 
@@ -1954,8 +1983,8 @@ EOF
         trap '' HUP QUIT
         journal_home                 # in the write itself, up to this line
         # the box first: the RAM layer against the disk, i.e. this moment
-        [ -x /usr/local/sbin/osmo-diffs ] \
-            && OSMO_PROGRES="$PROGRES" OSMO_PROGRES_A="$PROGRES_BOITE" sans_int /usr/local/sbin/osmo-diffs enregistrer ecrit >> "$TRACE" 2>&1
+        [ -x /usr/sbin/osmo-diffs ] \
+            && OSMO_PROGRES="$PROGRES" OSMO_PROGRES_A="$PROGRES_BOITE" sans_int /usr/sbin/osmo-diffs enregistrer ecrit >> "$TRACE" 2>&1
         appliquer; rc=$?
         trap '' INT
         rm -f "$PROGRES" "$CONFIRMATION"
@@ -2038,13 +2067,13 @@ EOF
         # the box whatever follows (alarm, write, reset)
         journal_root
         alarme=0
-        if [ -x /usr/local/sbin/osmo-empreinte ]; then
-            /usr/local/sbin/osmo-empreinte extinction 2>&1 | while IFS= read -r _l; do trace "$_l"; done
+        if [ -x /usr/sbin/osmo-empreinte ]; then
+            /usr/sbin/osmo-empreinte extinction 2>&1 | while IFS= read -r _l; do trace "$_l"; done
             [ "${PIPESTATUS[0]}" = 3 ] && alarme=1
         fi
         if [ "$alarme" = 1 ]; then
             trace "fin : ALARME - le disque a change pendant la session sans la phrase ; session NON ecrite, extinction retenue"
-            [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs enregistrer efface
+            [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs enregistrer efface
             [ "$n" -gt 0 ] && mettre_en_attente
             journal_disque
             # USER MODE: the kiosk cannot answer an alarm and must be able to
@@ -2059,7 +2088,7 @@ EOF
             # beep, again and again
             while :; do
                 sleep 20
-                /usr/local/sbin/osmo-empreinte alarme >/dev/null 2>&1
+                /usr/sbin/osmo-empreinte alarme >/dev/null 2>&1
             done
         fi
         decision=efface
@@ -2107,10 +2136,10 @@ EOF
         # ended WITHOUT it (power cut, button held, passphrase not given) is
         # told at the next boot, on a blue screen. Asked here when nothing
         # above asked it; it never changes the decision.
-        if [ "$persistant" = 1 ] && [ -x /usr/local/sbin/osmo-empreinte ] && [ -n "$CRYPTHOME_UUID" ]; then
+        if [ "$persistant" = 1 ] && [ -x /usr/sbin/osmo-empreinte ] && [ -n "$CRYPTHOME_UUID" ]; then
             pf="$PHRASE"
             if [ -n "$pf" ]; then
-                printf '%s\n' "$pf" | /usr/local/sbin/osmo-empreinte fin-propre --phrase-stdin 2>&1 \
+                printf '%s\n' "$pf" | /usr/sbin/osmo-empreinte fin-propre --phrase-stdin 2>&1 \
                     | while IFS= read -r _l; do trace "$_l"; done
             else
                 trace "fin : SANS la phrase de /home - le prochain demarrage le dira (ecran bleu)"
@@ -2139,13 +2168,13 @@ EOF
                 mpid=$!
             fi
         fi
-        [ -x /usr/local/sbin/osmo-diffs ] \
-            && OSMO_PROGRES="$PROGRES" OSMO_PROGRES_A="$PROGRES_BOITE" /usr/local/sbin/osmo-diffs enregistrer "$_b"
+        [ -x /usr/sbin/osmo-diffs ] \
+            && OSMO_PROGRES="$PROGRES" OSMO_PROGRES_A="$PROGRES_BOITE" /usr/sbin/osmo-diffs enregistrer "$_b"
         # NOT VALIDATED: its content is kept in the box all the same, to be
         # merged afterwards (osmo-racine-live fusionner)
         if [ "$decision" != valide ] && [ "$n" -gt 0 ]; then mettre_en_attente; fi
         # the session ends properly: its checkpoint has done its time
-        [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs attente-oter "$(nom_point)" >/dev/null 2>&1
+        [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs attente-oter "$(nom_point)" >/dev/null 2>&1
         if [ "$decision" = oublie ]; then
             # the neuralyser, then a white screen (reverse video on a cleared
             # console), no banner: the machine goes off on it
@@ -2200,6 +2229,13 @@ EOF
             dire_rouge "############################################################"
             sleep 10
         fi
+        # THE SECURITY MODE OF THE NEXT BOOT (osmo-securite, package
+        # osmo-banc-security): asked only when the passphrase has just been
+        # typed - somebody is at the console, and no unattended shutdown waits
+        # for it. 10 s, Enter or nothing: unchanged.
+        if [ -n "$PHRASE" ] && ! mode_user && [ -x /usr/sbin/osmo-securite ]; then
+            mode_extinction
+        fi
         rm -f "$MARQUE" "$ETAT/oublier" "$ETAT/garder"
         trace "fin : terminee"
         journal_disque
@@ -2207,7 +2243,7 @@ EOF
             # last of all: /home is unmounted for it, nothing of ours is read
             # from it after this line
             printf '\033[?5l\033[2J\033[H' > "$CONSOLE" 2>/dev/null
-            /usr/local/sbin/osmo-reset faire 2>&1 | while IFS= read -r _l; do trace "remise a zero : $_l"; done
+            /usr/sbin/osmo-reset faire 2>&1 | while IFS= read -r _l; do trace "remise a zero : $_l"; done
             rm -f "$ETAT/reset"
             journal_disque
             sleep 3
@@ -2276,7 +2312,7 @@ EOF
         root_requis
         live || exit 0
         # « Remettre a zero »: a snapshot that overflowed gives its memory back
-        [ -x /usr/local/sbin/osmo-reset ] && /usr/local/sbin/osmo-reset etat >/dev/null 2>&1
+        [ -x /usr/sbin/osmo-reset ] && /usr/sbin/osmo-reset etat >/dev/null 2>&1
         journal_root
         # status 1 when the checkpoint could not be kept: osmo-point.service
         # is then « failed », not « finished »
@@ -2285,11 +2321,11 @@ EOF
     points-anciens)
         # (osmo-garde.service, at boot) a checkpoint left by a session that never ended
         root_requis
-        [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs attente-interrompues "$(nom_point)"
+        [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs attente-interrompues "$(nom_point)"
         ;;
     attente)
         # the sessions that were NOT validated and can still be merged
-        [ -x /usr/local/sbin/osmo-diffs ] && /usr/local/sbin/osmo-diffs attente-liste
+        [ -x /usr/sbin/osmo-diffs ] && /usr/sbin/osmo-diffs attente-liste
         ;;
     fusionner)
         # fusionner [NAME] [--session|--disque] : validate afterwards, as a merge
@@ -2299,7 +2335,7 @@ EOF
         case "${3:-}" in --session) mode=session ;; --disque) mode=disque ;; "") ;; *) log "usage : osmo-racine-live fusionner NOM [--session|--disque]" >&2; exit 1 ;; esac
         pas_en_direct "fusionner"
         if [ -z "$nom" ]; then
-            /usr/local/sbin/osmo-diffs attente-liste
+            /usr/sbin/osmo-diffs attente-liste
             echo "fusionner : osmo-racine-live fusionner NOM [--session|--disque]"; exit 0
         fi
         if couches_manquantes; then rouge "/home hors d atteinte : rien n est ecrit" >&2; exit 1; fi
@@ -2448,13 +2484,13 @@ EOF
             # 2026-11-26: grub.cfg never rebuilt since the installation)
             _dev=""
             if ! mountpoint -q "$BAS/dev"; then mount --bind /dev "$BAS/dev" && _dev=1; fi
-            OSMO_PHRASE_DONNEE=1 overlayroot-chroot /usr/local/sbin/osmo-racine-live actualiser ${2:+"$2"}; rc=$?
+            OSMO_PHRASE_DONNEE=1 overlayroot-chroot /usr/sbin/osmo-racine-live actualiser ${2:+"$2"}; rc=$?
             [ -n "$_dev" ] && umount "$BAS/dev" 2>/dev/null
             remonter_ro "$BAS"
             [ "$rc" = 0 ] || trace "actualiser : ECHEC (code $rc) - initramfs ou grub PAS reconstruit"
-            if [ -x /usr/local/sbin/osmo-diffs ]; then
+            if [ -x /usr/sbin/osmo-diffs ]; then
                 echo "osmo-racine-live actualiser : initramfs et grub reconstruits sur le disque (code $rc)" \
-                    | /usr/local/sbin/osmo-diffs alerte >/dev/null 2>&1
+                    | /usr/sbin/osmo-diffs alerte >/dev/null 2>&1
             fi
             poser_menu_sessions
             empreinte_prendre
@@ -2523,11 +2559,11 @@ EOF
             trace "retirer : / en lecture-ecriture, sur le disque"
             _dev=""
             if ! mountpoint -q "$BAS/dev"; then mount --bind /dev "$BAS/dev" && _dev=1; fi
-            OSMO_PHRASE_DONNEE=1 overlayroot-chroot /usr/local/sbin/osmo-racine-live retirer; rc=$?
+            OSMO_PHRASE_DONNEE=1 overlayroot-chroot /usr/sbin/osmo-racine-live retirer; rc=$?
             [ -n "$_dev" ] && umount "$BAS/dev" 2>/dev/null
             remonter_ro "$BAS"
             echo "osmo-racine-live retirer : / en lecture-ecriture a partir du prochain demarrage (code $rc)" \
-                | /usr/local/sbin/osmo-diffs alerte >/dev/null 2>&1
+                | /usr/sbin/osmo-diffs alerte >/dev/null 2>&1
             empreinte_prendre
             journal_disque
             exit $rc

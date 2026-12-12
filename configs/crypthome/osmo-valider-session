@@ -19,7 +19,7 @@
 #
 # Without the passphrase, only unsaved RAM layers are discarded.
 set -u
-RL=/usr/local/sbin/osmo-racine-live
+RL=/usr/sbin/osmo-racine-live
 ACTION=valider
 TITRE="Garder la session : phrase de /home"
 # valider = THE MOMENT: the session as it is now goes to the disk; what follows

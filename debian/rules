@@ -1,6 +1,19 @@
 #!/usr/bin/make -f
-# osmo-banc-security: the tree of the module as is, into /opt/GSM/security. Nothing to build.
-DEST := debian/osmo-banc-security/opt/GSM/security
+# osmo-banc-security: the commands into /usr/sbin and /usr/bin, the units into /usr/lib/systemd/system,
+# the rest into /usr/share/osmo-banc-security. Nothing to build.
+# INSTALLING ENABLES NOTHING: no unit is enabled or started by the package (dh_installsystemd
+# --no-enable --no-start), no file lands in /etc. An Ubuntu boots as before. The machinery is turned
+# on by « osmo-securite activer » (the Calamares job, box « Machine securisee ») or « osmo-securite mode ».
+P   := debian/osmo-banc-security
+SRC := configs/crypthome
+PART := $(P)/usr/share/osmo-banc-security
+# what the scripts call in /usr/bin (the session account runs them); everything else is /usr/sbin
+BIN  := osmo-tpm-bienvenue osmo-premier-ecran osmo-boite osmo-valider-session osmo-flash \
+        osmo-diffs-recevoir run-as-owner crypthome-session-setup
+SBIN := unlock-home lock-home osmo-racine-live osmo-valider-appliquer osmo-zram osmo-swap-raccorder \
+        osmo-empreinte osmo-tpm osmo-total osmo-qr osmo-secrets osmo-reenroler osmo-reset osmo-alarme-ecran \
+        osmo-journal-root osmo-etats osmo-rec osmo-diffs crypthome-fond refresh-owner-apps \
+        crypthome-postinstall osmo-securite
 
 %:
 	dh $@
@@ -8,13 +21,23 @@ DEST := debian/osmo-banc-security/opt/GSM/security
 override_dh_auto_clean override_dh_auto_build override_dh_auto_test:
 	@:
 
-# the files are scripts and data of the bench, not programs to strip, compress or scan
-override_dh_strip override_dh_dwz override_dh_shlibdeps override_dh_strip_nondeterminism override_dh_compress:
+# scripts, not programs to strip, compress or scan
+override_dh_strip override_dh_dwz override_dh_shlibdeps override_dh_strip_nondeterminism:
 	@:
 
-override_dh_fixperms:
-	dh_fixperms -X/opt/GSM/security/
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --no-stop-on-upgrade
 
 override_dh_auto_install:
-	install -d $(DEST)
-	tar --exclude=./debian --exclude=./dist --exclude=./.git --exclude=./.gitignore --exclude=./Makefile.deb -cf - . | tar -C $(DEST) -xf -
+	install -d $(P)/usr/bin $(P)/usr/sbin $(P)/usr/lib/systemd/system $(PART)
+	for f in $(BIN); do install -m 0755 $(SRC)/$$f $(P)/usr/bin/$$f; done
+	for f in $(SBIN); do install -m 0755 $(SRC)/$$f $(P)/usr/sbin/$$f; done
+	install -m 0644 services/*.service services/*.timer $(P)/usr/lib/systemd/system/
+	install -m 0644 $(SRC)/crypthome.default $(SRC)/60-osmo-session.conf $(PART)/
+	install -m 0755 $(SRC)/init-crypthome.sh $(PART)/init-crypthome.sh
+	install -D -m 0644 -t $(PART)/autostart data/autostart/*.desktop $(SRC)/crypthome-session.desktop
+	install -D -m 0644 -t $(PART)/applications data/desktop/*.desktop
+	install -D -m 0644 -t $(PART)/profile.d data/profile.d/98-osmo-session.sh
+	install -D -m 0644 -t $(PART)/systemd data/systemd/*.conf
+	install -D -m 0644 -t $(PART)/tmpfiles configs/tmpfiles/osmo-log.conf
+	install -D -m 0755 -t $(PART)/tools tools/osmo-telecom-boot.sh

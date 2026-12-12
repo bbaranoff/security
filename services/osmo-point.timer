@@ -1,6 +1,6 @@
 [Unit]
 Description=osmo-operator - point de controle de la session vers la boite noire, toutes les dix minutes
-Documentation=file:/usr/local/sbin/osmo-racine-live
+Documentation=file:/usr/sbin/osmo-racine-live
 ConditionPathIsMountPoint=/media/root-ro
 # A session cut short (power loss, crash, forced power-off) used to leave
 # NOTHING in the black box, which was only written by a validation or a clean

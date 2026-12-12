@@ -45,7 +45,7 @@ for app in $APPS; do
     dst="$DEST/$app.desktop"
     # sed sur Exec= uniquement, et idempotent : une ligne deja prefixee n'est
     # pas prefixee deux fois (relancer le script ne doit rien empiler).
-    sed -E 's#^Exec=(/usr/local/bin/run-as-owner )?#Exec=/usr/local/bin/run-as-owner #' "$src" > "$dst.tmp"
+    sed -E 's#^Exec=(/usr/bin/run-as-owner )?#Exec=/usr/bin/run-as-owner #' "$src" > "$dst.tmp"
     # Le marqueur en fin de groupe [Desktop Entry] : une cle inconnue prefixee
     # X- est ignoree par les menus, c'est la convention de la specification.
     if ! grep -q '^X-Crypthome-Generated=true' "$dst.tmp"; then

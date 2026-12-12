@@ -32,7 +32,7 @@ if ESSAI:
                 "echo 'puis affichera le QR code a scanner avec ton telephone.'; echo; "
                 "printf 'Entree pour terminer l essai : '; read x"]
 else:
-    COMMANDE = ["/usr/bin/sudo", "/usr/local/sbin/osmo-tpm", "premier"]
+    COMMANDE = ["/usr/bin/sudo", "/usr/sbin/osmo-tpm", "premier"]
 
 css = Gtk.CssProvider()
 css.load_from_data(b"""

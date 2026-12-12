@@ -2,7 +2,7 @@
 # osmo-diffs-recevoir - the RECEIVING end of the black box's remote copy, on
 # another machine. Forced command of the bench's ssh key (authorized_keys):
 #
-#   command="/usr/local/bin/osmo-diffs-recevoir",restrict ssh-ed25519 AAAA... osmo-diffs@poste
+#   command="/usr/bin/osmo-diffs-recevoir",restrict ssh-ed25519 AAAA... osmo-diffs@poste
 #
 # The bench sends « ssh <key> user@host POSTE/NNNNNN_AAAA-MM-JJ_HHMMSS_mode.diff.age
 # < record ». This script only ADDS: a name that exists already is refused

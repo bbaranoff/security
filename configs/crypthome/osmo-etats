@@ -79,7 +79,7 @@ VERDICT = ["", ""]                          # (class, text) of the chain, checke
 
 def verifier_chaine():
     try:
-        r = subprocess.run(["/usr/local/sbin/osmo-empreinte", "etats-verifier"], capture_output=True, text=True, timeout=600)
+        r = subprocess.run(["/usr/sbin/osmo-empreinte", "etats-verifier"], capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.TimeoutExpired):
         VERDICT[:] = ["M", "chaîne des états : non vérifiée"]
         return

@@ -18,11 +18,12 @@ mountpoint -q /home 2>/dev/null || exit 0
 # osmo-operator », and the sealing in it - like the first-run screen of a
 # freshly installed system. Without the terminal widget (gir1.2-vte-2.91):
 # the plain window below.
-if [ -x /usr/local/bin/osmo-premier-ecran ] \
+if [ -x /usr/bin/osmo-premier-ecran ] \
         && /usr/bin/python3 -c 'import gi; gi.require_version("Vte", "2.91"); gi.require_version("Gtk", "3.0")' 2>/dev/null; then
-    exec /usr/bin/python3 /usr/local/bin/osmo-premier-ecran
+    exec /usr/bin/python3 /usr/bin/osmo-premier-ecran
 fi
-R=/opt/GSM/osmo-operator
-[ -x "$R/tools/osmo-gtk-run.py" ] || exit 0
-exec python3 "$R/tools/osmo-gtk-run.py" --root --tty --keep-open --title "Bienvenue : le TPM de ce poste" \
-    -- /usr/local/sbin/osmo-tpm premier
+# the bench's GTK runner: the osmo-gtk package (/opt/GSM/osmo-gtk/tools)
+R=/opt/GSM/osmo-gtk/tools/osmo-gtk-run.py
+[ -f "$R" ] || exit 0
+exec python3 "$R" --root --tty --keep-open --title "Bienvenue : le TPM de ce poste" \
+    -- /usr/sbin/osmo-tpm premier

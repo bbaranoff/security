@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Mode de securite (prochain demarrage)
+Comment=normal (Ubuntu ordinaire), attestation (le TPM montre le code, session en RAM) ou lock (/home ouvert par le TPM et un PIN). Phrase de /home demandee.
+Exec=python3 /opt/GSM/osmo-gtk/tools/osmo-gtk-run.py --root --tty --keep-open --title "Mode de securite" -- /usr/sbin/osmo-securite mode --choisir
+Icon=security-high
+Terminal=false
+Categories=System;

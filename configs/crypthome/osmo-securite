@@ -1,0 +1,430 @@
+#!/bin/bash
+# osmo-securite - THE SECURED MACHINE, ON OR OFF, AND ITS MODE.
+#
+# The package osmo-banc-security only puts the commands and the units on the
+# disk: NOTHING is enabled by installing it, an Ubuntu boots as before. This
+# command is what turns the machinery on, and what switches it later.
+#
+#   osmo-securite activer COMPTE [--mesure totp|secret] [--sans-tpm] [--dry-run]
+#       ONCE, at installation (the Calamares job osmo-options, box « Machine
+#       securisee » ticked), inside the target: what iso_modules/89-home-chiffre.sh
+#       and the job did before - /etc/default/crypthome for COMPTE,
+#       crypthome-postinstall (crypttab/fstab of the LUKS2 /home in « noauto »,
+#       unlock-home), the black box, zram, the alarm drop-ins, the launchers,
+#       the TPM marked (the first session seals it: osmo-tpm premier), then
+#       osmo-racine-live poser (/ read-only, the session in RAM). Mode:
+#       attestation. Refused once a mode is set (then: « mode »).
+#   osmo-securite mode                      the mode, and the one of the next boot
+#   osmo-securite mode normal|attestation|lock [--phrase-stdin] [--dry-run]
+#       the mode of the NEXT boot, the /home passphrase asked first (stdin:
+#       line 1 the passphrase, line 2 the PIN for lock). Written to the DISK
+#       at once - through overlayroot-chroot when this session runs in RAM -,
+#       whatever becomes of the session.
+#   osmo-securite mode --choisir            the same, the mode asked (menu)
+#   osmo-securite etat                      what is enabled, in a few lines
+#
+# THE THREE MODES
+#   normal       an ordinary Ubuntu boot: / read-write, /home opened by
+#                systemd-cryptsetup (its passphrase, asked by Plymouth like on
+#                any encrypted Ubuntu), no unlock-home, no RAM session, no
+#                TPM step, no black box, no fingerprint. The files stay: the
+#                mode can be switched back.
+#   attestation  the bench as designed: the TPM shows the code (phone, TOTP)
+#                or your sentence after the PIN, you compare, then you type
+#                the /home passphrase (unlock-home); every session runs in RAM
+#                and is written at shutdown only with that passphrase.
+#   lock         /home opened by the TPM AND a PIN: a LUKS2 keyslot sealed to
+#                PCR 0,2,4,7,8,9 (systemd-cryptenroll --tpm2-with-pin). If the
+#                TPM refuses (firmware, shim/GRUB, kernel, initramfs or
+#                grub.cfg changed), nothing opens without the RECOVERY: the
+#                /home passphrase, whose keyslot is kept. / read-write, no RAM
+#                session (the PCRs would never be the same twice otherwise).
+#
+# WHAT THE PASSPHRASE PROTECTS. In attestation, a guest root (no /home) writes
+# into RAM only: what it changes is dropped at shutdown, and this command
+# refuses without the passphrase - the mode cannot be lowered from a guest
+# session. A root that writes the block device or remounts /media/root-ro by
+# hand bypasses any command: osmo-empreinte then raises its alarm at shutdown
+# and at the next boot. In normal and lock, root is root: the passphrase only
+# guards this command; the LUKS keyslots themselves cannot be changed without
+# the passphrase (or the TPM and the PIN).
+set -u
+
+ETC=/etc/osmo-securite
+FMODE="$ETC/mode"
+FENROLER="$ETC/a-enroler"
+PARTAGE=/usr/share/osmo-banc-security
+CONF=/etc/default/crypthome
+BAS=/media/root-ro
+PCRS="${OSMO_SECURITE_PCRS:-0+2+4+7+8+9}"
+TPM2_DEVICE="${OSMO_SECURITE_TPM2_DEVICE:-auto}"
+# the units of the bench; unlock-home first (it gates the display manager)
+UNITES_ATTESTATION="unlock-home.service osmo-diffs.service osmo-diffs-init.service osmo-zram.service"
+# what osmo-racine-live poser enables, and retirer disables
+UNITES_RACINE="osmo-fin-session.service osmo-garde.service osmo-point.timer osmo-empreinte.service osmo-empreinte-fond.service"
+AUTOSTART="osmo-empreinte-rappel osmo-diffs-plein osmo-tpm-bienvenue"
+LANCEURS="osmo-enregistrer osmo-reset osmo-etats osmo-test-alarme osmo-reenroler osmo-secrets osmo-valider-session osmo-defaire-session osmo-fin-session"
+
+DRY=0
+PHRASE_STDIN=0
+PHRASE=""
+PIN=""
+
+log()   { echo "osmo-securite : $*"; }
+rouge() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; }
+mourir() { rouge "osmo-securite : $*"; exit 1; }
+root_requis() { [ "$(id -u)" = 0 ] || [ "$DRY" = 1 ] || mourir "root requis (sudo osmo-securite ...)"; }
+
+# faire CMD... : run it, or show it (--dry-run)
+faire() {
+    if [ "$DRY" = 1 ]; then echo "[dry-run] $*"; return 0; fi
+    "$@"
+}
+# ecrire FILE MODE < content
+ecrire() {
+    if [ "$DRY" = 1 ]; then echo "[dry-run] ecrire $1 ($2)"; cat >/dev/null; return 0; fi
+    install -d "$(dirname "$1")" && cat > "$1.osmo" && chmod "$2" "$1.osmo" && mv -f "$1.osmo" "$1"
+}
+copier() {   # copier SRC DST MODE
+    if [ "$DRY" = 1 ]; then echo "[dry-run] install $1 -> $2"; return 0; fi
+    install -D -m "$3" "$1" "$2"
+}
+
+crypthome_lire() {
+    CRYPTHOME_UUID=""; CRYPTHOME_NAME="crypthome"; CRYPTHOME_OWNER=""; CRYPTHOME_MOUNT=/home
+    # shellcheck disable=SC1090
+    [ -r "$CONF" ] && . "$CONF"
+    DEV=""
+    [ -n "$CRYPTHOME_UUID" ] && DEV="/dev/disk/by-uuid/$CRYPTHOME_UUID"
+}
+
+tpm2() { [ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" = 2 ]; }
+live() { [ "$(findmnt -no FSTYPE / 2>/dev/null)" = overlay ] && mountpoint -q "$BAS" 2>/dev/null; }
+mode_actuel() {
+    if [ -s "$FMODE" ]; then head -n1 "$FMODE"; return; fi
+    # set up before this command existed: read what the disk says
+    if grep -q '^overlayroot="tmpfs' /etc/overlayroot.conf 2>/dev/null; then echo attestation; else echo normal; fi
+}
+slot_tpm2() { [ -n "$DEV" ] && cryptsetup luksDump "$DEV" 2>/dev/null | grep -q 'systemd-tpm2'; }
+
+# ── the passphrase (and the PIN) ─────────────────────────────────────────────
+lire_secrets() {   # lire_secrets NEED_PIN
+    if [ "$PHRASE_STDIN" = 1 ]; then
+        IFS= read -r PHRASE || PHRASE=""
+        [ "$1" = 1 ] && { IFS= read -r PIN || PIN=""; }
+        return 0
+    fi
+    [ -t 0 ] || mourir "pas de terminal : --phrase-stdin"
+    read -r -s -p "phrase de /home : " PHRASE; echo
+    if [ "$1" = 1 ]; then
+        local p2
+        read -r -s -p "PIN du TPM (6 caracteres au moins) : " PIN; echo
+        read -r -s -p "PIN, encore : " p2; echo
+        [ "$PIN" = "$p2" ] || { PIN=""; mourir "les deux PIN different"; }
+    fi
+}
+phrase_ok() {
+    [ "$DRY" = 1 ] && return 0
+    [ -n "$PHRASE" ] && [ -n "$DEV" ] && [ -e "$DEV" ] || return 1
+    printf '%s' "$PHRASE" | cryptsetup open --test-passphrase --key-file=- "$DEV" >/dev/null 2>&1
+}
+
+# ── /home in crypttab and fstab ──────────────────────────────────────────────
+# crypttab_home OPTIONS : the /home line, rewritten with these options
+crypttab_home() {
+    [ -n "$CRYPTHOME_UUID" ] || return 0
+    if [ "$DRY" = 1 ]; then echo "[dry-run] crypttab : $CRYPTHOME_NAME UUID=$CRYPTHOME_UUID none $1"; return 0; fi
+    { grep -v "^${CRYPTHOME_NAME}[[:space:]]" /etc/crypttab 2>/dev/null
+      printf '%-22s %-40s %-10s %s\n' "$CRYPTHOME_NAME" "UUID=$CRYPTHOME_UUID" none "$1"
+    } > /etc/crypttab.osmo && mv -f /etc/crypttab.osmo /etc/crypttab
+}
+# fstab_home ordinaire : noauto,nofail taken off the /home line (systemd mounts it)
+fstab_home_ordinaire() {
+    if [ "$DRY" = 1 ]; then echo "[dry-run] fstab : /home sans noauto,nofail"; return 0; fi
+    awk -v m="${CRYPTHOME_MOUNT:-/home}" '
+        $1 ~ /^#/ || $2 != m { print; next }
+        { n = split($4, o, ","); s = ""
+          for (i = 1; i <= n; i++) if (o[i] != "noauto" && o[i] != "nofail") s = s (s == "" ? "" : ",") o[i]
+          if (s == "") s = "defaults"
+          printf "%-42s %-14s %-7s %s %s %s\n", $1, $2, $3, s, ($5 == "" ? "0" : $5), ($6 == "" ? "2" : $6) }
+    ' /etc/fstab > /etc/fstab.osmo && mv -f /etc/fstab.osmo /etc/fstab
+}
+
+# ── the pieces ───────────────────────────────────────────────────────────────
+habillage_poser() {   # launchers, autostarts, profile, drop-ins, logs dir
+    local a l t
+    for a in $AUTOSTART; do copier "$PARTAGE/autostart/$a.desktop" "/etc/xdg/autostart/$a.desktop" 0644; done
+    for l in $LANCEURS; do copier "$PARTAGE/applications/$l.desktop" "/usr/local/share/applications/$l.desktop" 0644; done
+    copier "$PARTAGE/applications/osmo-securite-mode.desktop" /usr/local/share/applications/osmo-securite-mode.desktop 0644
+    copier "$PARTAGE/profile.d/98-osmo-session.sh" /etc/profile.d/98-osmo-session.sh 0644
+    for t in poweroff reboot halt kexec; do
+        copier "$PARTAGE/systemd/osmo-alarme-target.conf" "/etc/systemd/system/$t.target.d/osmo-alarme.conf" 0644
+    done
+    copier "$PARTAGE/systemd/osmo-alarme-system.conf" /etc/systemd/system.conf.d/osmo-alarme.conf 0644
+    copier "$PARTAGE/tmpfiles/osmo-log.conf" /etc/tmpfiles.d/osmo-log.conf 0644
+    # the session account's applications with secrets run under it (run-as-owner)
+    [ -x /usr/sbin/refresh-owner-apps ] && faire /usr/sbin/refresh-owner-apps >/dev/null 2>&1
+    return 0
+}
+habillage_oter() {
+    local a l t
+    for a in $AUTOSTART; do faire rm -f "/etc/xdg/autostart/$a.desktop"; done
+    for l in $LANCEURS; do faire rm -f "/usr/local/share/applications/$l.desktop"; done
+    faire rm -f /etc/profile.d/98-osmo-session.sh /etc/systemd/system.conf.d/osmo-alarme.conf
+    for t in poweroff reboot halt kexec; do faire rm -f "/etc/systemd/system/$t.target.d/osmo-alarme.conf"; done
+    # the session gates of crypthome-postinstall: without unlock-home they would
+    # keep GDM from ever starting (ExecCondition on /run/osmo-session-autorisee)
+    for t in gdm.service getty@.service serial-getty@.service systemd-user-sessions.service; do
+        faire rm -f "/etc/systemd/system/$t.d/60-osmo-session.conf"
+    done
+    # the launchers redirected to run-as-owner, back to the ordinary ones
+    [ -x /usr/sbin/refresh-owner-apps ] && faire env CRYPTHOME_OWNER_APPS="" /usr/sbin/refresh-owner-apps >/dev/null 2>&1
+    # the TPM's part of the initramfs (osmo-racine-live's hook reads this mark);
+    # its sealed objects stay, for a way back to attestation
+    if [ -e /etc/osmo-tpm/actif ]; then faire install -d -m 0755 "$ETC"; faire mv -f /etc/osmo-tpm/actif "$ETC/tpm-actif"; fi
+    return 0
+}
+unites() {   # unites enable|disable UNIT...
+    local v="$1"; shift
+    if [ "$DRY" = 1 ]; then echo "[dry-run] systemctl $v $*"; return 0; fi
+    systemctl "$v" "$@" >/dev/null 2>&1 || log "systemctl $v $* : en partie seulement"
+    return 0
+}
+racine_retirer() {   # / back to read-write (osmo-racine-live, already checked passphrase)
+    if grep -q '^overlayroot="tmpfs' /etc/overlayroot.conf 2>/dev/null; then
+        faire env OSMO_PHRASE_DONNEE=1 /usr/sbin/osmo-racine-live retirer
+    else
+        unites disable $UNITES_RACINE
+    fi
+}
+tpm_slot_oter() {
+    [ -n "$DEV" ] || return 0
+    if [ "$DRY" = 1 ]; then echo "[dry-run] systemd-cryptenroll --wipe-slot=tpm2 $DEV"; return 0; fi
+    slot_tpm2 || return 0
+    PASSWORD="$PHRASE" systemd-cryptenroll --wipe-slot=tpm2 "$DEV" >/dev/null 2>&1 \
+        && log "keyslot TPM de /home retire (la phrase seule l ouvre)" \
+        || rouge "keyslot TPM de /home NON retire (systemd-cryptenroll)"
+}
+mode_ecrire() {
+    printf '%s\n' "$1" | ecrire "$FMODE" 0644
+    [ "$1" = lock ] || faire rm -f "$FENROLER"
+}
+
+# ── the three modes, applied to THIS root (the disk itself) ──────────────────
+appliquer_normal() {
+    tpm_slot_oter
+    racine_retirer
+    unites disable $UNITES_ATTESTATION
+    habillage_oter
+    crypttab_home luks
+    fstab_home_ordinaire
+    mode_ecrire normal
+    log "prochain demarrage : Ubuntu ordinaire (/home : sa phrase, demandee par systemd)"
+}
+appliquer_attestation() {
+    [ -n "$CRYPTHOME_UUID" ] || mourir "pas de /home chiffre (LUKS2) : le mode attestation n a rien a proteger"
+    tpm_slot_oter
+    # crypttab/fstab « noauto », unlock-home enabled, the session gates (idempotent)
+    faire /usr/sbin/crypthome-postinstall "${CRYPTHOME_OWNER:-}"
+    unites enable $UNITES_ATTESTATION
+    habillage_poser
+    if [ -e "$ETC/tpm-actif" ]; then faire install -d -m 0755 /etc/osmo-tpm; faire mv -f "$ETC/tpm-actif" /etc/osmo-tpm/actif; fi
+    # / read-only, the session in RAM; it enables its own units and rebuilds
+    # the initramfs and grub.cfg
+    faire /usr/sbin/osmo-racine-live poser
+    mode_ecrire attestation
+    # the disk as it is now is the reference of the next boot's control
+    if [ "$DRY" = 0 ] && [ -n "$PHRASE" ] && mountpoint -q /home; then
+        printf '%s\n' "$PHRASE" | /usr/sbin/osmo-empreinte prendre --phrase-stdin >/dev/null 2>&1 \
+            || log "empreinte non prise : le prochain demarrage peut signaler le disque modifie"
+    fi
+    log "prochain demarrage : attestation. Le TPM ne reconnaitra pas ce nouvel initramfs :"
+    log "  au premier demarrage sans code, si c est bien celui-la, « sudo osmo-tpm sceller »"
+}
+appliquer_lock() {
+    [ -n "$CRYPTHOME_UUID" ] || mourir "pas de /home chiffre (LUKS2) : rien a lier au TPM"
+    if [ "$DRY" = 0 ]; then
+        tpm2 || mourir "pas de TPM 2.0 : le mode lock est impossible"
+        command -v systemd-cryptenroll >/dev/null || mourir "systemd-cryptenroll absent"
+    fi
+    local differe=0
+    # coming from attestation, the initramfs and grub.cfg are rebuilt now: the
+    # PCRs 8 and 9 of the next boot are not this boot's. Sealing to this boot
+    # would lock /home at the next one - the enrolment waits for that boot.
+    grep -q '^overlayroot="tmpfs' /etc/overlayroot.conf 2>/dev/null && differe=1
+    racine_retirer
+    unites disable $UNITES_ATTESTATION
+    habillage_oter
+    fstab_home_ordinaire
+    if [ "$differe" = 1 ]; then
+        crypttab_home luks
+        mode_ecrire lock
+        : | ecrire "$FENROLER" 0644
+        log "prochain demarrage : /home par sa phrase, une fois ; puis « sudo osmo-securite mode lock »"
+        log "  lie /home au TPM et au PIN de ce demarrage-la (la chaine de demarrage aura change)"
+        return 0
+    fi
+    [ "$DRY" = 1 ] || [ "${#PIN}" -ge 6 ] || mourir "PIN trop court (6 caracteres au moins)"
+    if [ "$DRY" = 1 ]; then
+        echo "[dry-run] systemd-cryptenroll --tpm2-device=$TPM2_DEVICE --tpm2-pcrs=$PCRS --tpm2-with-pin=yes --wipe-slot=tpm2 $DEV"
+    else
+        PASSWORD="$PHRASE" NEWPIN="$PIN" systemd-cryptenroll --tpm2-device="$TPM2_DEVICE" \
+            --tpm2-pcrs="$PCRS" --tpm2-with-pin=yes --wipe-slot=tpm2 "$DEV" \
+            || mourir "enrolement TPM refuse (systemd-cryptenroll) : rien n est change"
+    fi
+    crypttab_home "luks,tpm2-device=auto"
+    mode_ecrire lock
+    log "prochain demarrage : /home par le TPM et le PIN (PCR $PCRS). TPM refuse : la phrase de /home (secours)."
+    log "  apres une mise a jour du noyau, de GRUB ou du firmware : la phrase, puis « sudo osmo-securite mode lock »"
+}
+appliquer() {   # appliquer MODE (on the root this process sees)
+    case "$1" in
+        normal) appliquer_normal ;;
+        attestation) appliquer_attestation ;;
+        lock) appliquer_lock ;;
+    esac
+}
+
+# ── activer: the installation (Calamares, inside the target) ─────────────────
+activer() {
+    local compte="" mesure=totp sans_tpm=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --mesure) mesure="${2:-}"; shift ;;
+            --mesure=*) mesure="${1#*=}" ;;
+            --sans-tpm) sans_tpm=1 ;;
+            --dry-run) DRY=1 ;;
+            -*) mourir "option inconnue : $1" ;;
+            *) compte="$1" ;;
+        esac
+        shift
+    done
+    root_requis
+    [ -n "$compte" ] || mourir "usage : osmo-securite activer COMPTE [--mesure totp|secret] [--sans-tpm] [--dry-run]"
+    case "$mesure" in totp|secret) ;; *) mourir "--mesure totp ou secret" ;; esac
+    if [ -s "$FMODE" ] && [ "$DRY" = 0 ]; then
+        mourir "deja active (mode $(mode_actuel)) : « osmo-securite mode ... »"
+    fi
+    if ! tpm2 && [ "$sans_tpm" = 0 ] && [ "$DRY" = 0 ]; then
+        mourir "pas de TPM 2.0 : la machine securisee l exige (--sans-tpm pour l essayer quand meme)"
+    fi
+    id -u "$compte" >/dev/null 2>&1 || [ "$DRY" = 1 ] || mourir "compte inconnu : $compte"
+    log "activation pour $compte (mesure : $mesure)$([ "$DRY" = 1 ] && echo ' - dry-run, rien n est ecrit')"
+    if [ ! -s "$CONF" ]; then
+        sed "s/__OWNER__/$compte/" "$PARTAGE/crypthome.default" | ecrire "$CONF" 0644
+    fi
+    # the overflow swap (osmo-swap partition) and the encrypted /home of the
+    # installer, wired: crypttab/fstab « noauto », unlock-home, session gates
+    faire /usr/sbin/crypthome-postinstall "$compte"
+    crypthome_lire
+    [ "$DRY" = 1 ] && [ -z "$CRYPTHOME_UUID" ] && CRYPTHOME_UUID="(dry-run)"
+    if [ -z "$CRYPTHOME_UUID" ]; then
+        rouge "osmo-securite : /home n est pas chiffre (LUKS2) sur ce disque - rien d autre n est active, mode normal"
+        mode_ecrire normal
+        return 0
+    fi
+    unites enable $UNITES_ATTESTATION
+    habillage_poser
+    # root's keyring lives in the encrypted volume (crypthome-postinstall does
+    # it only when /home is mounted here, which a chroot does not show)
+    if [ ! -e /root/.local/share/keyrings ] || [ -L /root/.local/share/keyrings ]; then
+        faire install -d -m 0700 /root/.local/share
+        faire ln -sfn /home/.crypthome/root-keyrings /root/.local/share/keyrings
+    fi
+    for a in /root/.config/autostart /etc/skel/.config/autostart; do
+        copier "$PARTAGE/autostart/crypthome-session.desktop" "$a/crypthome-session.desktop" 0644
+    done
+    if getent group pulse-access >/dev/null 2>&1; then faire usermod -aG pulse-access,audio,video "$compte"; fi
+    # the TPM: marked now so that the initramfs built by « poser » carries the
+    # measured boot; sealed by the FIRST SESSION (osmo-tpm premier)
+    if tpm2 || [ "$sans_tpm" = 1 ]; then
+        faire install -d -m 0755 /etc/osmo-tpm
+        : | ecrire /etc/osmo-tpm/actif 0644
+        printf 'session=securise\nancre=1\nmesure=%s\npremier=1\n' "$mesure" \
+            | if [ "$DRY" = 1 ]; then echo "[dry-run] /etc/osmo-operator/options += session=securise ancre=1 mesure=$mesure premier=1"; cat >/dev/null
+              else install -d /etc/osmo-operator; cat >> /etc/osmo-operator/options; fi
+    fi
+    faire /usr/sbin/osmo-racine-live poser
+    mode_ecrire attestation
+    log "machine securisee : mode attestation. Premiere session : le TPM est scelle (osmo-tpm premier)."
+}
+
+# ── mode: the switch ─────────────────────────────────────────────────────────
+choisir() {
+    local m
+    {   echo "Mode actuel : $(mode_actuel)"
+        echo "  n  normal       Ubuntu ordinaire"
+        echo "  a  attestation  le TPM montre le code, la session en RAM"
+        echo "  l  lock         /home ouvert par le TPM et un PIN (phrase : secours)"
+    } >&2
+    read -r -p "mode du prochain demarrage (Entree : inchange) : " m || m=""
+    case "$m" in
+        n|normal) echo normal ;; a|attestation) echo attestation ;; l|lock) echo lock ;; *) echo "" ;;
+    esac
+}
+mode() {
+    local cible="" interne=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            normal|attestation|lock) cible="$1" ;;
+            --choisir) cible="$(choisir)"; [ -n "$cible" ] || { echo "inchange"; exit 0; } ;;
+            --phrase-stdin) PHRASE_STDIN=1 ;;
+            --dry-run) DRY=1 ;;
+            --interne) interne=1 ;;
+            *) mourir "usage : osmo-securite mode [normal|attestation|lock|--choisir] [--phrase-stdin] [--dry-run]" ;;
+        esac
+        shift
+    done
+    crypthome_lire
+    if [ "$DRY" = 1 ] && [ -z "$CRYPTHOME_UUID" ]; then CRYPTHOME_UUID="(dry-run)"; DEV="/dev/disk/by-uuid/(dry-run)"; fi
+    if [ -z "$cible" ]; then
+        echo "mode : $(mode_actuel)$([ -e "$FENROLER" ] && echo ' (lock : enrolement TPM a faire, « sudo osmo-securite mode lock »)')"
+        exit 0
+    fi
+    root_requis
+    [ -n "$CRYPTHOME_UUID" ] || [ "$DRY" = 1 ] || [ "$cible" = normal ] \
+        || mourir "pas de /home chiffre (LUKS2) sur cette machine : seul le mode normal existe (une machine installee sans « Machine securisee » n a pas les partitions)"
+    # the PIN only when lock is enrolled now (not when coming from attestation)
+    local pin=0
+    [ "$cible" = lock ] && ! grep -q '^overlayroot="tmpfs' /etc/overlayroot.conf 2>/dev/null && pin=1
+    [ "$interne" = 1 ] && pin=1          # line 2 is always sent by the outer run
+    lire_secrets "$pin"
+    phrase_ok || { PHRASE=""; PIN=""; mourir "phrase de /home refusee : rien n est change"; }
+    if [ "$interne" = 0 ] && live && [ "$DRY" = 0 ]; then
+        # THIS SESSION RUNS IN RAM: the change goes to the disk itself, now,
+        # whatever becomes of the session (as osmo-racine-live retirer does)
+        command -v overlayroot-chroot >/dev/null || mourir "overlayroot-chroot absent"
+        local _dev="" rc
+        if ! mountpoint -q "$BAS/dev"; then mount --bind /dev "$BAS/dev" && _dev=1; fi
+        printf '%s\n%s\n' "$PHRASE" "$PIN" | overlayroot-chroot /usr/sbin/osmo-securite mode "$cible" --phrase-stdin --interne
+        rc=$?
+        [ -n "$_dev" ] && umount "$BAS/dev" 2>/dev/null
+        mount -o remount,ro "$BAS" 2>/dev/null
+        PHRASE=""; PIN=""
+        [ "$rc" = 0 ] && echo "$cible" > /run/osmo-securite-prochain
+        [ -x /usr/sbin/osmo-diffs ] && echo "osmo-securite mode $cible : $([ "$rc" = 0 ] && echo ecrit sur le disque || echo "ECHEC ($rc)")" \
+            | /usr/sbin/osmo-diffs alerte >/dev/null 2>&1
+        exit "$rc"
+    fi
+    appliquer "$cible"
+    PHRASE=""; PIN=""
+}
+
+etat() {
+    local u
+    crypthome_lire
+    echo "mode            : $(mode_actuel)$([ -s /run/osmo-securite-prochain ] && echo " (prochain demarrage : $(cat /run/osmo-securite-prochain))")"
+    echo "/home LUKS2     : ${CRYPTHOME_UUID:-aucun}"
+    echo "TPM 2.0         : $(tpm2 && echo oui || echo non)$([ -n "$DEV" ] && slot_tpm2 && echo ', keyslot TPM+PIN sur /home')"
+    echo "/ en RAM        : $(grep -q '^overlayroot="tmpfs' /etc/overlayroot.conf 2>/dev/null && echo oui || echo non)"
+    for u in $UNITES_ATTESTATION $UNITES_RACINE; do
+        printf '%-16s: %s\n' "${u%.*}" "$(systemctl is-enabled "$u" 2>/dev/null | grep . || echo absent)"
+    done
+}
+
+case "${1:-}" in
+    activer) shift; activer "$@" ;;
+    mode) shift; mode "$@" ;;
+    etat|"") etat ;;
+    *) echo "usage : osmo-securite activer COMPTE [--mesure totp|secret] [--sans-tpm] [--dry-run] | mode [normal|attestation|lock|--choisir] [--phrase-stdin] [--dry-run] | etat" >&2; exit 2 ;;
+esac

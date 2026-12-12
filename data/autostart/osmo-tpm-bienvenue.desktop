@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bienvenue : le TPM de ce poste
+Exec=/usr/bin/osmo-tpm-bienvenue
+OnlyShowIn=GNOME;
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications
+X-GNOME-Autostart-Delay=2

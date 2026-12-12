@@ -1,3 +1,13 @@
+osmo-banc-security (0.2) noble; urgency=medium
+
+  * Commands into /usr/sbin and /usr/bin (paths rewritten from /usr/local), units into
+    /usr/lib/systemd/system, data into /usr/share/osmo-banc-security; no more /opt/GSM/security.
+  * Nothing enabled by the package. osmo-securite: activer (the installer's « Machine securisee »
+    box), mode normal|attestation|lock (also asked at shutdown), etat.
+  * osmo-zram.service and osmo-empreinte-fond.service taken from osmo-operator.
+
+ -- bbaranoff <bastienbaranoff@hotmail.fr>  Sat, 12 Dec 2026 12:00:00 +0000
+
 osmo-banc-security (0.1) noble; urgency=medium
 
   * First package: the module security, taken out of osmo-operator (ac030f6) on 2026-12-07.

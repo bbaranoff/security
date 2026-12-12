@@ -437,7 +437,7 @@ def temoin_restaurer():
 # The total of a volume: osmo-total (find, sort, sha256sum - 4 seconds for
 # 450 000 entries; the same walk in Python takes 8). ONE text for it, which
 # the initramfs runs too when the boot is measured (osmo-tpm).
-TOTAL = os.environ.get("OSMO_TOTAL", "/usr/local/sbin/osmo-total")
+TOTAL = os.environ.get("OSMO_TOTAL", "/usr/sbin/osmo-total")
 
 
 def total_meta(racine):
@@ -1562,7 +1562,7 @@ def fin_debut():
     except OSError:
         bid = "?"
     try:
-        r = subprocess.run(["/usr/local/sbin/osmo-diffs", "noter", "demarrage"], text=True, timeout=120,
+        r = subprocess.run(["/usr/sbin/osmo-diffs", "noter", "demarrage"], text=True, timeout=120,
                            input="demarrage persistant %s (boot_id %s) ; %s\n" % (time.strftime("%F %T"), bid, precedente),
                            capture_output=True)
         for l in (r.stdout + r.stderr).splitlines():
@@ -1824,7 +1824,7 @@ def copie_demarrage():
     (no network at shutdown, machine away, destination wrong). Never
     blocking - but said, in red, before anything else."""
     try:
-        r = subprocess.run(["/usr/local/sbin/osmo-diffs", "copie-etat"], capture_output=True, text=True, timeout=20).stdout.split()
+        r = subprocess.run(["/usr/sbin/osmo-diffs", "copie-etat"], capture_output=True, text=True, timeout=20).stdout.split()
         dest, att, tot = r[0], int(r[1]), int(r[2])
     except (OSError, subprocess.TimeoutExpired, IndexError, ValueError):
         return
@@ -2095,7 +2095,7 @@ def alerter(titre, diffs, tete):
     except OSError:
         pass
     try:
-        subprocess.run(["/usr/local/sbin/osmo-diffs", "alerte"], input=txt, text=True, timeout=120,
+        subprocess.run(["/usr/sbin/osmo-diffs", "alerte"], input=txt, text=True, timeout=120,
                        capture_output=True)
     except (OSError, subprocess.TimeoutExpired):
         pass
@@ -2750,9 +2750,9 @@ def test_alarme():
         print("\n".join("    " + x for x in lignes))
     else:
         ecran = None
-        if os.environ.get("DISPLAY") and os.path.exists("/usr/local/sbin/osmo-alarme-ecran"):
+        if os.environ.get("DISPLAY") and os.path.exists("/usr/sbin/osmo-alarme-ecran"):
             try:
-                ecran = subprocess.Popen(["/usr/bin/python3", "/usr/local/sbin/osmo-alarme-ecran", "--secondes", "5"] + lignes)
+                ecran = subprocess.Popen(["/usr/bin/python3", "/usr/sbin/osmo-alarme-ecran", "--secondes", "5"] + lignes)
             except OSError:
                 ecran = None
         if ecran is None:
@@ -2951,7 +2951,7 @@ def main():
         # what these leave in /home (signature key, pin, vault) must not come
         # back in time: the session can no longer be « remise a zero »
         try:
-            subprocess.run(["/usr/local/sbin/osmo-reset", "interdire",
+            subprocess.run(["/usr/sbin/osmo-reset", "interdire",
                             "des secrets ou l empreinte ont ete refaits pendant cette session"],
                            capture_output=True, timeout=20)
         except (OSError, subprocess.TimeoutExpired):
@@ -3065,12 +3065,12 @@ def main():
             signal.signal(s, signal.SIG_IGN)
         # on a desktop: a real window, full screen, centred, that cannot be
         # left (osmo-alarme-ecran) - otherwise this terminal
-        if os.environ.get("DISPLAY") and os.path.exists("/usr/local/sbin/osmo-alarme-ecran"):
+        if os.environ.get("DISPLAY") and os.path.exists("/usr/sbin/osmo-alarme-ecran"):
             try:
-                e = subprocess.Popen(["/usr/bin/python3", "/usr/local/sbin/osmo-alarme-ecran", "--secondes", str(duree),
+                e = subprocess.Popen(["/usr/bin/python3", "/usr/sbin/osmo-alarme-ecran", "--secondes", str(duree),
                                       "!!!  LE DISQUE A CHANGE PENDANT LA SESSION, SANS LA PHRASE  !!!", "",
                                       "AJOUTE   /media/root-ro/etc/systemd/system/exemple.service  (312 octets)",
-                                      "MODIFIE  /media/root-ro/usr/local/sbin/unlock-home  (fichier remplace ou reecrit)", "",
+                                      "MODIFIE  /media/root-ro/usr/sbin/unlock-home  (fichier remplace ou reecrit)", "",
                                       "C est note dans la boite noire. Seul le proprietaire pourra ouvrir une session.", "",
                                       "LA MACHINE NE S ETEINT PAS.",
                                       "Pour l eteindre : maintiens le bouton d alimentation.", "",
@@ -3095,7 +3095,7 @@ def main():
                       "Propre au demarrage, different a l extinction : quelque chose a ecrit sur le",
                       "disque pendant cette session sans passer par une validation.", "",
                       "AJOUTE   /media/root-ro/etc/systemd/system/exemple.service  (312 octets)",
-                      "MODIFIE  /media/root-ro/usr/local/sbin/unlock-home  (fichier remplace ou reecrit)",
+                      "MODIFIE  /media/root-ro/usr/sbin/unlock-home  (fichier remplace ou reecrit)",
                       "", "C est note dans la boite noire. Le prochain demarrage le redira, et seul le",
                       "proprietaire (phrase de /home) pourra ouvrir une session.", "",
                       "LA MACHINE NE S ETEINT PAS. Pour l eteindre : maintiens le bouton d alimentation.",

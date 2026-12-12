@@ -1,7 +1,7 @@
 #!/bin/bash
 # init-crypthome.sh - initialises the second disk as LUKS2 and moves /home onto it.
 #
-#   sudo /root/init-crypthome.sh [/dev/partition] [--key-file=F] [--yes]
+#   sudo /usr/share/osmo-banc-security/init-crypthome.sh [/dev/partition] [--key-file=F] [--yes]
 #
 # NOT THE NORMAL PATH. On a machine installed from the ISO, /home is encrypted
 # BY THE INSTALLER: installer/calamares/modules/partition.conf splits the disk
@@ -245,7 +245,7 @@ echo -e "${GREEN}[6/7]${NC} Ancien $MOUNT laisse en place ; il sera mis de cote 
 echo -e "${GREEN}[7/7]${NC} Activation du service de demarrage."
 systemctl daemon-reload
 systemctl enable unlock-home.service >/dev/null
-/usr/local/sbin/refresh-owner-apps >/dev/null
+/usr/sbin/refresh-owner-apps >/dev/null
 # "splash" stays on the kernel command line: unlock-home quits plymouth itself
 # just before asking the question on the console.
 

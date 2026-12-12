@@ -1,6 +1,6 @@
 [Unit]
 Description=osmo-operator - boite noire : cles et phrase au premier demarrage
-Documentation=file:/usr/local/sbin/osmo-diffs
+Documentation=file:/usr/sbin/osmo-diffs
 # FIRST BOOT of the installed system: the box has no key yet. Its passphrase
 # is chosen here, on the text console, right after the /home one was asked
 # (unlock-home) and before any session opens; the age identity is written
@@ -14,7 +14,7 @@ Before=osmo-diffs.service osmo-fin-session.service systemd-user-sessions.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/osmo-diffs init --console
+ExecStart=/usr/sbin/osmo-diffs init --console
 StandardInput=null
 StandardOutput=journal
 StandardError=journal

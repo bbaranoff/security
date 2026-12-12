@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Valider la session (maintenant)
+Comment=Phrase de /home : la session telle qu elle est a cet instant est ecrite sur le disque ; ce qui suit ne l est pas
+Exec=/usr/bin/osmo-valider-session
+Icon=document-save
+Terminal=false
+Categories=System;

@@ -1,8 +1,11 @@
 #!/bin/bash
 # crypthome-postinstall <compte-de-session>
 #
-# Lance UNE FOIS, par Calamares (shellprocess@osmo), DANS la cible montee, juste
-# apres que l installeur a ecrit /etc/fstab et /etc/crypttab. Il ne chiffre
+# Lance UNE FOIS, DANS la cible montee, juste apres que l installeur a ecrit
+# /etc/fstab et /etc/crypttab : par « osmo-securite activer » (paquet
+# osmo-banc-security), que le job Calamares osmo-options appelle quand la case
+# « Machine securisee » est cochee - et seulement alors. Rejoue aussi par
+# « osmo-securite mode attestation » (sans effet s il est deja fait). Il ne chiffre
 # rien : le chiffrement est deja fait, par Calamares, sur la partition /home
 # (partition.conf : la racine porte noEncrypt, /home non). Ce script ne fait que
 # RACCORDER ce que l installeur a produit au dispositif crypthome.
@@ -35,10 +38,10 @@ MOUNT=/home
 log() { echo "crypthome-postinstall: $*"; }
 
 # ── LE SWAP DE SECOURS, CHIFFRE A CLE JETABLE ───────────────────────────────
-# Cable par osmo-swap-raccorder, que shellprocess-osmo.conf appelle aussi a
-# CHAQUE installation (poste securise coche ou non) ; relance ici, sans effet
-# s il est deja fait.
-[ -x /usr/local/sbin/osmo-swap-raccorder ] && /usr/local/sbin/osmo-swap-raccorder
+# Cable par osmo-swap-raccorder : la partition osmo-swap n existe que sur le
+# disque d une machine securisee (partition-securise.conf de Calamares) ; sans
+# effet s il est deja fait, ou sans cette partition.
+[ -x /usr/sbin/osmo-swap-raccorder ] && /usr/sbin/osmo-swap-raccorder
 
 
 [ -r "$CONF" ] || { log "$CONF absent - rien a raccorder."; exit 0; }
@@ -148,7 +151,7 @@ if [ -z "$MAPPER" ] || [ -z "$UUID" ]; then
     raccorder_trousseau_root 0
     log "ATTENTION : $MOUNT n est PAS chiffre sur ce disque."
     log "  Les profils, cookies et trousseaux y seront lisibles."
-    log "  Pour chiffrer un SECOND disque apres coup : /root/init-crypthome.sh"
+    log "  Pour chiffrer un SECOND disque apres coup : /usr/share/osmo-banc-security/init-crypthome.sh"
     exit 0
 fi
 
@@ -204,13 +207,13 @@ ecrire_conf
 # personne ne saurait pourquoi.
 systemctl enable unlock-home.service >/dev/null 2>&1 || true
 for unit in gdm.service getty@.service serial-getty@.service systemd-user-sessions.service; do
-    install -Dm0644 /usr/local/share/osmo/60-osmo-session.conf "/etc/systemd/system/$unit.d/60-osmo-session.conf" || exit 1
+    install -Dm0644 /usr/share/osmo-banc-security/60-osmo-session.conf "/etc/systemd/system/$unit.d/60-osmo-session.conf" || exit 1
 done
 
 # Les lanceurs a secrets pointent vers le compte proprietaire, qui vient de
 # changer de nom : la liste doit etre refaite avec le bon.
-[ -x /usr/local/sbin/refresh-owner-apps ] && \
-    /usr/local/sbin/refresh-owner-apps >/dev/null 2>&1 || true
+[ -x /usr/sbin/refresh-owner-apps ] && \
+    /usr/sbin/refresh-owner-apps >/dev/null 2>&1 || true
 
 log "$MOUNT chiffre (LUKS $UUID, mapping $MAPPER), proprietaire ${OWNER:-<aucun>}."
 log "  Au demarrage : « decrypt $MOUNT -passphrase- or Enter » (sur la console, plymouth quitte avant)"

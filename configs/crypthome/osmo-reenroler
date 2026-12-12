@@ -16,7 +16,7 @@
 #
 # Chacune demande la phrase de /home : rien n est ecrit sans elle.
 set -u
-T=/usr/local/sbin/osmo-tpm; E=/usr/local/sbin/osmo-empreinte
+T=/usr/sbin/osmo-tpm; E=/usr/sbin/osmo-empreinte
 rouge() { printf '\033[1;31m%s\033[0m\n' "$*"; }
 vert()  { printf '\033[1;32m%s\033[0m\n' "$*"; }
 titre() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }

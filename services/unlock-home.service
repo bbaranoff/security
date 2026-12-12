@@ -1,5 +1,5 @@
 [Unit]
-Description=Dechiffrement optionnel de /home (second disque, LUKS)
+Description=Dechiffrement optionnel de /home (LUKS2, machine securisee)
 Documentation=file:/etc/default/crypthome
 ConditionPathExists=/etc/default/crypthome
 # unlock-home.service - optional decryption of /home at boot (runs unlock-home --boot).
@@ -17,7 +17,7 @@ Before=systemd-user-sessions.service display-manager.service multi-user.target g
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/unlock-home --boot
+ExecStart=/usr/sbin/unlock-home --boot
 # The prompt and the input go through /dev/console (or, with CRYPTHOME_PROMPT=
 # plymouth, through systemd-ask-password), never through stdin.
 StandardInput=null

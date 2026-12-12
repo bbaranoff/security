@@ -169,7 +169,7 @@ mode() { local m; m="$(prive_lire mode 2>/dev/null)" || m=totp; echo "$m"; }
 # PCRs either (the coffre is authenticated). Every command that needs it asks
 # the passphrase. Clear files left by an earlier version are read once more,
 # and replaced by the coffre at the next « sceller » or « poser ».
-EMP="${OSMO_EMPREINTE_BIN:-/usr/local/sbin/osmo-empreinte}"
+EMP="${OSMO_EMPREINTE_BIN:-/usr/sbin/osmo-empreinte}"
 C_MODE=""; C_GRAINE=""; C_SECRET=""; C_PIN=""; C_PCRS=""
 coffre_ouvrir() {   # 0 read, 1 refused, 2 nothing posed
     local f="" c d l k v
@@ -336,7 +336,7 @@ qr() {
     [ -n "$graine" ] || { log "pas de graine" >&2; return 1; }
     uri="otpauth://totp/osmo-operator:$(hostname)?secret=$(hexbin "$graine" | base32 | tr -d '=')&issuer=osmo-operator&algorithm=SHA1&digits=6&period=30"
     # the URI carries the seed: through stdin, never as an argument (/proc)
-    if [ -x /usr/local/sbin/osmo-qr ]; then printf '%s\n' "$uri" | /usr/local/sbin/osmo-qr -
+    if [ -x /usr/sbin/osmo-qr ]; then printf '%s\n' "$uri" | /usr/sbin/osmo-qr -
     elif command -v qrencode >/dev/null 2>&1; then printf '%s' "$uri" | qrencode -t ANSIUTF8; fi
     echo "A scanner dans une appli TOTP (Aegis, FreeOTP+, 2FAS, Google Authenticator...) ; ou a la main :"
     echo "  cle : $(hexbin "$graine" | base32 | tr -d '=')   (TOTP, SHA-1, 6 chiffres, 30 s)"
@@ -530,7 +530,7 @@ case "${1:-etat}" in
         # the initramfs measures the disk and asks the TPM: rebuilt on the disk
         # itself, recorded in the box, the disk's fingerprint taken again
         if [ "$TEST" != 1 ]; then
-            printf '%s\n' "$PHRASE" | /usr/local/sbin/osmo-racine-live actualiser tpm=1 --stdin \
+            printf '%s\n' "$PHRASE" | /usr/sbin/osmo-racine-live actualiser tpm=1 --stdin \
                 || { PHRASE=""; rouge "initramfs non reconstruit : rien de pose" >&2; exit 1; }
         fi
         PHRASE=""
@@ -599,8 +599,8 @@ case "${1:-etat}" in
                 totp)   echo "choisi a l installation : code sur le telephone, avec PIN - a poser : sudo osmo-tpm poser" ;;
                 secret) echo "choisi a l installation : phrase secrete et PIN - a poser : sudo osmo-tpm poser --secret" ;;
             esac
-            if grep -qx 'ancre=1' /etc/osmo-operator/options && [ -x /usr/local/sbin/osmo-empreinte ] \
-                    && ! /usr/local/sbin/osmo-empreinte signature 2>/dev/null | grep -q 'celle du TPM'; then
+            if grep -qx 'ancre=1' /etc/osmo-operator/options && [ -x /usr/sbin/osmo-empreinte ] \
+                    && ! /usr/sbin/osmo-empreinte signature 2>/dev/null | grep -q 'celle du TPM'; then
                 echo "choisi a l installation : ancre TPM de la signature - a poser : sudo osmo-empreinte ancrer"
             fi
         fi
@@ -620,7 +620,7 @@ case "${1:-etat}" in
         root_requis
         phrase_requise "oter : la graine, le scellement et la partie TPM de l initramfs sont retires du disque"
         if [ "$TEST" != 1 ]; then
-            printf '%s\n' "$PHRASE" | /usr/local/sbin/osmo-racine-live actualiser tpm=0 --stdin \
+            printf '%s\n' "$PHRASE" | /usr/sbin/osmo-racine-live actualiser tpm=0 --stdin \
                 || { PHRASE=""; rouge "initramfs non reconstruit : rien de retire" >&2; exit 1; }
         fi
         PHRASE=""

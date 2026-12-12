@@ -1,5 +1,8 @@
 #!/bin/bash
-# unlock-home - decrypts and mounts /home from the second (LUKS) disk.
+# unlock-home - decrypts and mounts the encrypted /home (LUKS2): the /home
+# partition of a secured install (Calamares, « Machine securisee »), or a
+# second disk prepared by init-crypthome.sh. Enabled only by
+# « osmo-securite activer / mode attestation », never by the package itself.
 #
 #   unlock-home --boot   asks the passphrase at boot, on the text console
 #   unlock-home          the same from a terminal, afterwards
@@ -182,7 +185,7 @@ session_root() {
             printf '    La machine s eteint dans 20 secondes.\n'
             printf '  ############################################################################\033[0m\n'
         } > /dev/console 2>/dev/null
-        [ -x /usr/local/sbin/osmo-empreinte ] && /usr/local/sbin/osmo-empreinte bip --alarme >/dev/null 2>&1
+        [ -x /usr/sbin/osmo-empreinte ] && /usr/sbin/osmo-empreinte bip --alarme >/dev/null 2>&1
         sleep 20
         systemctl poweroff --no-block
         # this unit stays « starting » until the shutdown stops it: the
@@ -459,9 +462,9 @@ demander_console() {
     # THE TPM LINE (code_tpm: sentence, code or red warning) is written AFTER
     # the clearing, a few lines above the prompt - written before, the image
     # wiped it at once and nobody had the time to read it.
-    if [ "${CRYPTHOME_IMAGE:-}" != none ] && [ -x /usr/local/sbin/crypthome-fond ]; then
+    if [ "${CRYPTHOME_IMAGE:-}" != none ] && [ -x /usr/sbin/crypthome-fond ]; then
         printf '\033[2J' > "$CONSOLE" 2>/dev/null
-        /usr/local/sbin/crypthome-fond ${CRYPTHOME_IMAGE:+"$CRYPTHOME_IMAGE"} 2>&1 | while read -r l; do log "$l"; done
+        /usr/sbin/crypthome-fond ${CRYPTHOME_IMAGE:+"$CRYPTHOME_IMAGE"} 2>&1 | while read -r l; do log "$l"; done
         printf '\033[999;1H\033[6A' > "$CONSOLE" 2>/dev/null
         code_tpm
         printf '\033[999;1H' > "$CONSOLE" 2>/dev/null
@@ -654,17 +657,17 @@ monter_home_live() {
     install -d "$HOME_BAS" "$HOME_RW"
     mount "/dev/mapper/$MAPPER" "$HOME_BAS" || return 1
     if { [ -d "$HOME_BAS/.osmo-valider" ] || ls "$HOME_BAS"/.osmo-retour/*/DEFAIRE >/dev/null 2>&1; } \
-            && [ -x /usr/local/sbin/osmo-valider-appliquer ]; then
+            && [ -x /usr/sbin/osmo-valider-appliquer ]; then
         log "reprise d une validation interrompue sur $MOUNT."
-        /usr/local/sbin/osmo-valider-appliquer "$HOME_BAS" 2>&1 | while read -r l; do log "$l"; done
+        /usr/sbin/osmo-valider-appliquer "$HOME_BAS" 2>&1 | while read -r l; do log "$l"; done
     fi
     mount -o remount,ro "$HOME_BAS" || { umount "$HOME_BAS"; return 1; }
     # the volume against its fingerprint (total SHA-256 on the black box):
     # written to outside a session? A red warning, and a record in the box.
-    [ -x /usr/local/sbin/osmo-empreinte ] && /usr/local/sbin/osmo-empreinte home 2>&1 | while read -r l; do log "$l"; done
+    [ -x /usr/sbin/osmo-empreinte ] && /usr/sbin/osmo-empreinte home 2>&1 | while read -r l; do log "$l"; done
     # and the fingerprint itself against its seal (the key is on this volume):
     # here, on the console, before any session opens - not on the desktop
-    [ -x /usr/local/sbin/osmo-empreinte ] && /usr/local/sbin/osmo-empreinte sceau 2>&1 | while read -r l; do log "$l"; done
+    [ -x /usr/sbin/osmo-empreinte ] && /usr/sbin/osmo-empreinte sceau 2>&1 | while read -r l; do log "$l"; done
     if ! mountpoint -q "$HOME_RW"; then
         mount -t tmpfs -o mode=0755,size=50% tmpfs "$HOME_RW" || { umount "$HOME_BAS"; return 1; }
     fi
@@ -690,30 +693,30 @@ monter_home_direct() {
     install -d "$HOME_BAS"
     mount "/dev/mapper/$MAPPER" "$HOME_BAS" || return 1
     if { [ -d "$HOME_BAS/.osmo-valider" ] || ls "$HOME_BAS"/.osmo-retour/*/DEFAIRE >/dev/null 2>&1; } \
-            && [ -x /usr/local/sbin/osmo-valider-appliquer ]; then
+            && [ -x /usr/sbin/osmo-valider-appliquer ]; then
         log "reprise d une validation interrompue sur $MOUNT."
-        /usr/local/sbin/osmo-valider-appliquer "$HOME_BAS" 2>&1 | while read -r l; do log "$l"; done
+        /usr/sbin/osmo-valider-appliquer "$HOME_BAS" 2>&1 | while read -r l; do log "$l"; done
     fi
     mount -o remount,ro "$HOME_BAS" 2>/dev/null
-    if [ -x /usr/local/sbin/osmo-empreinte ]; then
-        /usr/local/sbin/osmo-empreinte home 2>&1 | while read -r l; do log "$l"; done
-        /usr/local/sbin/osmo-empreinte sceau 2>&1 | while read -r l; do log "$l"; done
-        printf '%s\n' "$phrase_directe" | /usr/local/sbin/osmo-empreinte home-direct --phrase-stdin 2>&1 | while read -r l; do log "$l"; done
+    if [ -x /usr/sbin/osmo-empreinte ]; then
+        /usr/sbin/osmo-empreinte home 2>&1 | while read -r l; do log "$l"; done
+        /usr/sbin/osmo-empreinte sceau 2>&1 | while read -r l; do log "$l"; done
+        printf '%s\n' "$phrase_directe" | /usr/sbin/osmo-empreinte home-direct --phrase-stdin 2>&1 | while read -r l; do log "$l"; done
         # PERSISTENT: this session's start record, to be signed by the
         # passphrase at shutdown - otherwise the next boot shows the blue
         # screen « extinction non classique »
-        /usr/local/sbin/osmo-empreinte fin-debut 2>&1 | while read -r l; do log "$l"; done
+        /usr/sbin/osmo-empreinte fin-debut 2>&1 | while read -r l; do log "$l"; done
     fi
     umount "$HOME_BAS" || return 1
     # « REMETTRE A ZERO » (osmo-reset): a snapshot of the volume as it is now,
     # its old blocks kept in RAM as the session overwrites them. Persistent all
     # the same - the reset is a voluntary gesture (the icon), never a question.
     # No snapshot (no dm-snapshot, no memory): persistent without reset.
-    if [ -x /usr/local/sbin/osmo-reset ]; then
-        /usr/local/sbin/osmo-reset poser 2>&1 | while read -r l; do log "$l"; done
+    if [ -x /usr/sbin/osmo-reset ]; then
+        /usr/sbin/osmo-reset poser 2>&1 | while read -r l; do log "$l"; done
     fi
     if ! mount "$MOUNT" 2>/dev/null && ! mount "/dev/mapper/$MAPPER" "$MOUNT"; then
-        [ -x /usr/local/sbin/osmo-reset ] && /usr/local/sbin/osmo-reset oter >/dev/null 2>&1
+        [ -x /usr/sbin/osmo-reset ] && /usr/sbin/osmo-reset oter >/dev/null 2>&1
         return 1
     fi
     log "$MOUNT est ecrit directement sur le volume chiffre (rien a valider, rien d efface) ; le systeme, lui, reste en RAM."
@@ -727,7 +730,7 @@ if racine_live && [ "$DIRECT" = 1 ]; then
         phrase_directe=""
         log "montage de $MOUNT impossible - le volume est referme."
         umount "$HOME_BAS" 2>/dev/null
-        [ -x /usr/local/sbin/osmo-reset ] && /usr/local/sbin/osmo-reset oter >/dev/null 2>&1
+        [ -x /usr/sbin/osmo-reset ] && /usr/sbin/osmo-reset oter >/dev/null 2>&1
         cryptsetup close "$MAPPER" 2>/dev/null || true
         refuser "montage persistant impossible"
     fi
@@ -804,16 +807,16 @@ log_chiffre() {
 log_chiffre
 
 # the owner's copy of the session log: /home/<owner>/sessions.log
-racine_live && [ -x /usr/local/sbin/osmo-racine-live ] && /usr/local/sbin/osmo-racine-live journal-home >/dev/null 2>&1
+racine_live && [ -x /usr/sbin/osmo-racine-live ] && /usr/sbin/osmo-racine-live journal-home >/dev/null 2>&1
 
 # GRUB entry « remonter le disque » (osmo.retour=N on the kernel line): /home
 # has just been opened with its passphrase - the last N sessions are undone
 # on / and on /home, then the machine restarts (osmo-racine-live remonter).
 # Nothing undone (no confirmation): the boot goes on.
 if racine_live && grep -qE '(^| )osmo\.retour(=[^ ]*)?( |$)' /proc/cmdline \
-        && [ -x /usr/local/sbin/osmo-racine-live ]; then
+        && [ -x /usr/sbin/osmo-racine-live ]; then
     _n="$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^osmo\.retour=//p' | head -1)"
-    /usr/local/sbin/osmo-racine-live remonter "${_n:-choisir}" --demarrage
+    /usr/sbin/osmo-racine-live remonter "${_n:-choisir}" --demarrage
 fi
 
 # The owner account can now have a user session: its home exists. Without

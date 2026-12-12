@@ -278,8 +278,8 @@ dernier() { find "$JOURNAL" -maxdepth 1 -name '*.age' 2>/dev/null | sort | tail 
 # osmo-racine-live turns into its checkpoint alert. A fingerprint that does
 # not hold the key yet (first boots, older installs) lets it through.
 cle_verifiee() {
-    [ -x /usr/local/sbin/osmo-empreinte ] || return 0
-    /usr/local/sbin/osmo-empreinte cle-boite >&2 && return 0
+    [ -x /usr/sbin/osmo-empreinte ] || return 0
+    /usr/sbin/osmo-empreinte cle-boite >&2 && return 0
     log "cle.pub n est plus celle de l empreinte signee : RIEN n est chiffre vers elle" >&2
     return 1
 }
@@ -305,7 +305,7 @@ sceller() {
     [ "$TEST" = 1 ] || chattr +i "$nom" 2>/dev/null
     # THE HEAD IN THE TPM (osmo-empreinte boite-ancrer): its extend-only index
     # takes this record - from now on it cannot be removed unseen
-    [ -x /usr/local/sbin/osmo-empreinte ] && /usr/local/sbin/osmo-empreinte boite-etendre "$nom" >&2
+    [ -x /usr/sbin/osmo-empreinte ] && /usr/sbin/osmo-empreinte boite-etendre "$nom" >&2
     rm -f "$BASE/dernier.txt"     # left by an older version: nothing in clear
     echo "$nom"
 }
@@ -716,9 +716,9 @@ case "${1:-liste}" in
         fi
         # the TPM held the head of the old chain: its index starts again at the
         # first record of the new one (the passphrase is the owner's secret)
-        if [ -x /usr/local/sbin/osmo-empreinte ] && /usr/local/sbin/osmo-empreinte boite-tete >/dev/null 2>&1; [ $? != 2 ]; then
+        if [ -x /usr/sbin/osmo-empreinte ] && /usr/sbin/osmo-empreinte boite-tete >/dev/null 2>&1; [ $? != 2 ]; then
             fermer
-            printf '%s\n' "$a" | /usr/local/sbin/osmo-empreinte boite-ancrer --phrase-stdin
+            printf '%s\n' "$a" | /usr/sbin/osmo-empreinte boite-ancrer --phrase-stdin
         fi
         a=""
         log "boite videe : $nb enregistrement(s) retires ; la nouvelle chaine commence par $(basename "${nouveau:-?}")"
@@ -938,12 +938,12 @@ case "${1:-liste}" in
         [ "$ancien" = "$dest" ] || : > "$BASE/.envoyes"
         printf 'copie de la boite : destination %s -> %s\n' "${ancien:-(aucune)}" "$dest" | sceller copie >/dev/null
         # the destination is part of what is signed: signed again, with the /home passphrase
-        if [ -x /usr/local/sbin/osmo-empreinte ]; then
+        if [ -x /usr/sbin/osmo-empreinte ]; then
             echo "La destination de la copie fait partie de ce qui est signe :"
-            /usr/local/sbin/osmo-empreinte resceller || log "empreinte NON signee de nouveau : le prochain demarrage le dira"
+            /usr/sbin/osmo-empreinte resceller || log "empreinte NON signee de nouveau : le prochain demarrage le dira"
         fi
         echo "Sur $dest, dans ~/.ssh/authorized_keys (et osmo-diffs-recevoir dans /usr/local/bin) :"
-        echo "command=\"/usr/local/bin/osmo-diffs-recevoir\",restrict $(cat "$COPIE_CLE.pub")"
+        echo "command=\"/usr/bin/osmo-diffs-recevoir\",restrict $(cat "$COPIE_CLE.pub")"
         echo "Puis : sudo osmo-diffs envoyer"
         ;;
     copie-etat)

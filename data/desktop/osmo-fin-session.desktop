@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fin de session
+Comment=Tout oublier ? Yes : flash, la session est effacee. No : la session est gardee, la phrase de /home est demandee a l extinction.
+Exec=/usr/bin/osmo-valider-session --fin poweroff
+Icon=system-shutdown
+Terminal=false
+Categories=System;

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Defaire la derniere ecriture
+Comment=Phrase de /home : la derniere ecriture sur le disque est defaite (puis la precedente...). La boite noire garde tout.
+Exec=/usr/bin/osmo-valider-session --defaire
+Icon=edit-undo
+Terminal=false
+Categories=System;

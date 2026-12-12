@@ -33,7 +33,7 @@
 #   osmo-boite gc             copy the box elsewhere and/or empty it
 set -u
 BASE="${OSMO_DIFFS_BASE:-/var/lib/osmo-diffs}"
-D=/usr/local/sbin/osmo-diffs; R=/usr/local/sbin/osmo-racine-live; Z=/usr/local/sbin/osmo-reset
+D=/usr/sbin/osmo-diffs; R=/usr/sbin/osmo-racine-live; Z=/usr/sbin/osmo-reset
 root() { [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"; }
 aide() { sed -n '2,/^set -u/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; }
 
@@ -70,7 +70,7 @@ case "${1:-status}" in
         a="$("$R" attente 2>/dev/null | grep -c 'NON VALIDEE')"
         echo "sessions non validees en attente : ${a:-0}   (osmo-boite stash)"
         "$D" place 2>&1
-        /usr/local/sbin/osmo-empreinte boite-tete 2>&1
+        /usr/sbin/osmo-empreinte boite-tete 2>&1
         echo "dernier enregistrement : $("$0" log 1 | sed 's/\x1b\[[0-9;]*m//g')"
         ;;
     diff)
@@ -93,7 +93,7 @@ case "${1:-status}" in
     fsck)
         root "$@"
         # the states of the system: chained and signed, checked without any passphrase
-        /usr/local/sbin/osmo-empreinte etats-verifier; e=$?
+        /usr/sbin/osmo-empreinte etats-verifier; e=$?
         [ "$e" = 3 ] && exit 3
         echo
         echo "La chaine de la boite est dans ses enregistrements chiffres : il faut la phrase de la boite."
@@ -101,8 +101,8 @@ case "${1:-status}" in
         "$D" chaine; c=$?
         echo
         # the END of the box: held by the TPM (no passphrase)
-        /usr/local/sbin/osmo-empreinte boite-tete; t=$?
-        /usr/local/sbin/osmo-empreinte etats-tete >/dev/null 2>&1; h=$?
+        /usr/sbin/osmo-empreinte boite-tete; t=$?
+        /usr/sbin/osmo-empreinte etats-tete >/dev/null 2>&1; h=$?
         if [ "$e" != 0 ] || [ "$c" != 0 ] || [ "$t" != 0 ] || [ "$h" != 0 ]; then
             echo
             printf '\033[1;31m  ATTENTION : TOUT N EST PAS VERT.\033[0m\n'
@@ -118,7 +118,7 @@ case "${1:-status}" in
         ;;
     bundle)   root "$@"; exec "$D" sauvegarder "${2:-}" ;;
     gc)       root "$@"; exec "$D" plein --toujours ;;
-    web)      root "$@"; shift; exec /usr/local/sbin/osmo-etats "$@" ;;
+    web)      root "$@"; shift; exec /usr/sbin/osmo-etats "$@" ;;
     help|-h|--help) aide ;;
     *) aide >&2; exit 2 ;;
 esac
